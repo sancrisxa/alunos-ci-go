@@ -1,43 +1,61 @@
-# This workflow will build a golang project
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-go
-
 name: Integração Contínua
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
-
   ci:
     runs-on: ubuntu-latest
+
+    # Cria o container do banco de dados nativamente no GitHub Actions
+    services:
+      postgres:
+        image: postgres:15 # Substitua pela versão que você usa
+        env:
+          POSTGRES_USER: root
+          POSTGRES_PASSWORD: root
+          POSTGRES_DB: alunos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Set up Go
-      uses: actions/setup-go@v4
-      with:
-        go-version: '1.22'
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: "1.22"
 
-    - name: Inicia banco
-      run: docker compose up -d postgres
+      - name: Lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.59
+          args: controllers/ database/ models/ routes/
 
-    - name: Lint
-      uses: golangci/golangci-lint-action@v6
-      with:
-        version: v1.59
-        args: controllers/ database/ models/ routes/
+      # Executa o teste apontando para o serviço que subimos acima
+      - name: Test
+        run: go test -v main_test.go
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: root
+          DB_PASSWORD: root
+          DB_NAME: alunos_test
 
-    - name: Test
-      run: DB_HOST=${{ secrets.DB_HOST }} DB_PASSWORD=${{ secrets.DB_PASSWORD }} DB_USER=${{ secrets.DB_USER }} DB_NAME=${{ secrets.DB_NAME }} DB_PORT=${{ secrets.DB_PORT }} go test -v main_test.go
-    
-    - name: Build
-      run: go build main.go
+      # Uma boa prática: garanta que o teste passa ANTES de compilar
+      - name: Build
+        run: go build main.go
 
-    - name: Projeto compilado
-      uses: actions/upload-artifact@v4
-      with:
-        name: projeto_compilado
-        path: main
+      - name: Projeto compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: projeto_compilado
+          path: main
